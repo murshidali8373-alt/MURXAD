@@ -1,0 +1,6 @@
+{
+  "name": "INBOXY",
+  "description": "All your social accounts. One unified inbox, chronological activity timeline, CRM, and human-approved AI drafting hub.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
