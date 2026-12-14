@@ -11,3 +11,7 @@ coverage/
 *.db
 *.db-shm
 *.db-wal
+*.keystore
+*.jks
+public/downloads/*.apk
+

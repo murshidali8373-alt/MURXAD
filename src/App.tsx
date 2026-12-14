@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Bell, Film, Home, MessageCircle, User } from 'lucide-react';
 import { ActivityScreen } from './components/ActivityScreen.tsx';
+import { DownloadScreen } from './components/DownloadScreen.tsx';
 import { HomeFeedScreen } from './components/HomeFeedScreen.tsx';
 import {
   BusinessDashboardScreen,
@@ -11,7 +12,7 @@ import { MessagesScreen } from './components/MessagesScreen.tsx';
 import { OnboardingFlow } from './components/OnboardingFlow.tsx';
 import { ReelsScreen, SearchScreen } from './components/ReelsAndSearchScreens.tsx';
 import { AppTab, InboxyProvider, useInboxy } from './context/InboxyContext.tsx';
-import { OfflineBanner } from './lib/pwa.tsx';
+import { OfflineBanner, UpdateBanner } from './lib/pwa.tsx';
 
 function MobileShell() {
   const {
@@ -44,18 +45,46 @@ function MobileShell() {
     { id: 'me', label: 'Me', Icon: User },
   ];
 
+  const [isDownloadRoute, setIsDownloadRoute] = useState<boolean>(() =>
+    typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/download'
+  );
+
+  useEffect(() => {
+    const onPop = () => {
+      setIsDownloadRoute(window.location.pathname.replace(/\/+$/, '') === '/download');
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  const navigateRoute = (path: '/' | '/download') => {
+    if (typeof window !== 'undefined' && window.location.pathname !== path) {
+      window.history.pushState({}, '', path);
+    }
+    setIsDownloadRoute(path === '/download');
+  };
+
   const isApp = screenMode === 'app';
-  const showBottomNav = isApp && subView === 'none' && !(activeTab === 'messages' && activeThread !== null);
+  const showBottomNav =
+    !isDownloadRoute &&
+    isApp &&
+    subView === 'none' &&
+    !(activeTab === 'messages' && activeThread !== null);
 
   return (
     <div className="min-h-screen w-full bg-[#e6e8f2] dark:bg-[#05060b] flex items-center justify-center sm:p-5">
       {/* Mobile-first 360-440px viewport (centered Android-style phone frame on desktop) */}
       <div className="relative w-full max-w-[430px] h-dvh sm:h-[844px] sm:max-h-[92vh] bg-[var(--inb-bg)] text-[var(--inb-text)] sm:rounded-[38px] sm:border sm:border-[var(--inb-line)] sm:shadow-[0_24px_80px_rgba(0,0,0,0.45)] overflow-hidden flex flex-col">
         <OfflineBanner />
+        {!isDownloadRoute && (
+          <UpdateBanner onOpenDownload={() => navigateRoute('/download')} />
+        )}
 
         {/* Main Scrollable Viewport */}
         <main className="flex-1 overflow-y-auto overflow-x-hidden inb-scroll relative">
-          {authChecking ? (
+          {isDownloadRoute ? (
+            <DownloadScreen onOpenApp={() => navigateRoute('/')} />
+          ) : authChecking ? (
             <div className="min-h-full flex flex-col items-center justify-center p-6 inb-top-gradient gap-4">
               <div className="w-14 h-14 rounded-[20px] bg-[#8b7bff] flex items-center justify-center text-white font-extrabold text-2xl inb-primary-glow animate-pulse">
                 I

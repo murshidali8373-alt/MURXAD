@@ -2636,5 +2636,71 @@ test('Tenant isolation across feed, conversations, search, summary, export, and 
   }
 });
 
+test('Serves /.well-known/assetlinks.json, /version.json, and HTTPS-enforced APK MIME type', async () => {
+  const tmpDownloadsDir = path.resolve(process.cwd(), 'public', 'downloads');
+  const tmpApk = path.join(tmpDownloadsDir, 'test-inboxy.apk');
+  fs.mkdirSync(tmpDownloadsDir, { recursive: true });
+  fs.writeFileSync(tmpApk, 'PK-mock-apk');
+
+  const srv = await startTestServer({
+    nodeEnv: 'production',
+    jwtSecret: 'prod-test-jwt-secret-123456',
+    encKeyHex: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+  });
+
+  try {
+    const assetLinks = await fetch(`${srv.baseUrl}/.well-known/assetlinks.json`);
+    assert.equal(assetLinks.status, 200);
+    assert.match(assetLinks.headers.get('content-type') || '', /application\/json/);
+    const assetJson = (await assetLinks.json()) as Array<{
+      relation: string[];
+      target: { namespace: string; package_name: string };
+    }>;
+    assert.equal(assetJson[0]?.target.namespace, 'android_app');
+    assert.equal(assetJson[0]?.target.package_name, 'app.inboxy.twa');
+    assert.ok(assetJson[0]?.relation.includes('delegate_permission/common.handle_all_urls'));
+
+    const verRes = await fetch(`${srv.baseUrl}/version.json`);
+    assert.equal(verRes.status, 200);
+    assert.equal(verRes.headers.get('cache-control'), 'no-store');
+    const verJson = (await verRes.json()) as {
+      version: string;
+      versionCode: number;
+      apkUrl: string;
+      changelog: string[];
+    };
+    assert.equal(typeof verJson.version, 'string');
+    assert.equal(typeof verJson.versionCode, 'number');
+    assert.ok(Array.isArray(verJson.changelog));
+
+    // Plain HTTP APK request in production -> 403
+    const plainApk = await fetch(`${srv.baseUrl}/downloads/test-inboxy.apk`);
+    assert.equal(plainApk.status, 403);
+
+    // HTTPS forwarded APK request -> 200 with exact APK content-type & strict CSP
+    const httpsApk = await fetch(`${srv.baseUrl}/downloads/test-inboxy.apk`, {
+      headers: { 'x-forwarded-proto': 'https' },
+    });
+    assert.equal(httpsApk.status, 200);
+    assert.equal(httpsApk.headers.get('content-type'), 'application/vnd.android.package-archive');
+    assert.match(httpsApk.headers.get('content-security-policy') || '', /script-src 'self'(?:;|$)/);
+  } finally {
+    await srv.close();
+    try {
+      fs.unlinkSync(tmpApk);
+    } catch {
+      // ignore cleanup error
+    }
+    try {
+      if (fs.readdirSync(tmpDownloadsDir).length === 0) {
+        fs.rmdirSync(tmpDownloadsDir);
+      }
+    } catch {
+      // ignore cleanup error
+    }
+  }
+});
+
+
 
 

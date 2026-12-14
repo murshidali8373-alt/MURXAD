@@ -1,0 +1,92 @@
+name: Build Signed Android APK (TWA)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version name (e.g. 1.0.1)'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android Build Tools 34
+        run: sdkmanager "build-tools;34.0.0" "platforms;android-34"
+
+      - name: Install Bubblewrap CLI
+        run: npm install -g @bubblewrap/cli
+
+      - name: Sync versionCode and versionName
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.version || github.ref_name }}
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          APP_HOST: ${{ vars.APP_HOST }}
+          APK_DOWNLOAD_URL: https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/inboxy.apk
+        run: node scripts/bump-twa-version.mjs
+
+      - name: Decode release keystore from GitHub secret
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "ERROR: KEYSTORE_BASE64 secret is missing." >&2
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > android-release.keystore
+
+      - name: Generate and build signed release APK with Bubblewrap
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          yes "" | bubblewrap update --skipPwaValidation || true
+          bubblewrap build \
+            --skipPwaValidation \
+            --signingKeyPath=./android-release.keystore \
+            --signingKeyAlias="${{ secrets.KEY_ALIAS }}"
+
+      - name: Rename and verify signed APK
+        run: |
+          APK_SRC=$(find . -maxdepth 3 -name "app-release-signed.apk" -o -name "app-release.apk" | head -n 1)
+          if [ -z "$APK_SRC" ]; then
+            echo "Signed APK not found!" >&2
+            exit 1
+          fi
+          cp "$APK_SRC" inboxy.apk
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose inboxy.apk
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f android-release.keystore
+
+      - name: Publish inboxy.apk to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: inboxy.apk
+          generate_release_notes: true

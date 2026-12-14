@@ -1,9 +1,66 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Download, WifiOff } from 'lucide-react';
+import { ArrowUpCircle, Check, Download, WifiOff, X } from 'lucide-react';
+import {
+  VersionManifest,
+  fetchVersionManifest,
+  isNewerVersion,
+} from './version.ts';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+export function UpdateBanner({ onOpenDownload }: { onOpenDownload?: () => void }) {
+  const [newer, setNewer] = useState<VersionManifest | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchVersionManifest(controller.signal)
+      .then((manifest) => {
+        if (!controller.signal.aborted && isNewerVersion(manifest)) {
+          setNewer(manifest);
+        }
+      })
+      .catch(() => {
+        // Non-fatal if offline or version.json unreachable
+      });
+    return () => controller.abort();
+  }, []);
+
+  if (!newer || dismissed) return null;
+
+  return (
+    <div
+      role="status"
+      className="px-3.5 py-2 bg-[#8b7bff] text-white text-xs font-semibold flex items-center justify-between gap-2 shrink-0"
+    >
+      <a
+        href="/download"
+        onClick={(e) => {
+          if (onOpenDownload) {
+            e.preventDefault();
+            onOpenDownload();
+          }
+        }}
+        className="flex items-center gap-2 min-w-0 flex-1 hover:underline"
+      >
+        <ArrowUpCircle className="w-4 h-4 shrink-0" />
+        <span className="truncate">
+          Update available (v{newer.version}) — Tap to download
+        </span>
+      </a>
+      <button
+        type="button"
+        aria-label="Dismiss update banner"
+        onClick={() => setDismissed(true)}
+        className="p-1 rounded-full hover:bg-white/20 shrink-0"
+      >
+        <X className="w-3.5 h-3.5" />
+      </button>
+    </div>
+  );
 }
 
 export function useOnlineStatus(): boolean {

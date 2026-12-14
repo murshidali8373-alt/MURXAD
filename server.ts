@@ -1615,6 +1615,80 @@ export function createApp(options: CreateAppOptions = {}) {
     )
   );
 
+  // Digital Asset Links for Android TWA fullscreen verification
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    const envPackage = (process.env.ANDROID_PACKAGE_NAME || '').trim();
+    const envFingerprints = (process.env.ANDROID_SHA256_FINGERPRINTS || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (envPackage && envFingerprints.length > 0) {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      return res.json([
+        {
+          relation: ['delegate_permission/common.handle_all_urls'],
+          target: {
+            namespace: 'android_app',
+            package_name: envPackage,
+            sha256_cert_fingerprints: envFingerprints,
+          },
+        },
+      ]);
+    }
+    const candidates = [
+      path.resolve(process.cwd(), 'public', '.well-known', 'assetlinks.json'),
+      path.resolve(process.cwd(), 'dist', '.well-known', 'assetlinks.json'),
+    ];
+    for (const file of candidates) {
+      if (fs.existsSync(file)) {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        return res.sendFile(file);
+      }
+    }
+    return res.status(404).json({ error: 'assetlinks.json not found' });
+  });
+
+  // Public version manifest (no-store so update checks always see latest release)
+  app.get('/version.json', (_req, res) => {
+    const candidates = [
+      path.resolve(process.cwd(), 'public', 'version.json'),
+      path.resolve(process.cwd(), 'dist', 'version.json'),
+    ];
+    for (const file of candidates) {
+      if (fs.existsSync(file)) {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-store');
+        return res.sendFile(file);
+      }
+    }
+    return res.status(404).json({ error: 'version.json not found' });
+  });
+
+  // Android APK download (HTTPS enforced in production, strict APK MIME type)
+  app.get(/^\/(?:downloads\/)?([^/]+\.apk)$/i, (req, res) => {
+    const isHttps = req.secure || req.get('x-forwarded-proto') === 'https';
+    if (isProd && !isHttps) {
+      return res.status(403).json({ error: 'HTTPS required for APK download' });
+    }
+    const filename = path.basename(req.params[0] || 'inboxy.apk');
+    const candidates = [
+      path.resolve(process.cwd(), 'public', 'downloads', filename),
+      path.resolve(process.cwd(), 'public', filename),
+      path.resolve(process.cwd(), 'dist', 'downloads', filename),
+      path.resolve(process.cwd(), 'dist', filename),
+    ];
+    for (const file of candidates) {
+      if (fs.existsSync(file) && fs.statSync(file).isFile()) {
+        res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+        res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        return res.sendFile(file);
+      }
+    }
+    return res.status(404).json({ error: 'APK file not found on server' });
+  });
+
   // Auth
   app.post(
     '/api/auth/register',
@@ -2429,9 +2503,15 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
+    app.use(express.static(distDir, { dotfiles: 'allow' }));
     app.get('*', (req, res) => {
-      if (req.path.startsWith('/api/') || req.path.startsWith('/webhooks/')) {
+      if (
+        req.path.startsWith('/api/') ||
+        req.path.startsWith('/webhooks/') ||
+        req.path.startsWith('/.well-known/') ||
+        req.path === '/version.json' ||
+        /\.apk$/i.test(req.path)
+      ) {
         return res.status(404).json({ error: 'not found' });
       }
       return res.sendFile(path.join(distDir, 'index.html'));

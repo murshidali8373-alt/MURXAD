@@ -7,6 +7,8 @@ import { MessagesScreen } from '../../src/components/MessagesScreen.tsx';
 import { AvatarWithPlatformBadge } from '../../src/components/PlatformLogo.tsx';
 import { InboxyProvider } from '../../src/context/InboxyContext.tsx';
 
+import { isNewerVersion, safeApkUrl } from '../../src/lib/version.ts';
+
 function jsonResponse(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -19,6 +21,7 @@ describe('INBOXY Frontend Checks', () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    window.history.pushState({}, '', '/');
     vi.restoreAllMocks();
   });
 
@@ -424,5 +427,103 @@ describe('INBOXY Frontend Checks', () => {
     } finally {
       window.removeEventListener('error', onWindowError);
     }
+  });
+
+  it('renders /download publicly without login using public/version.json', async () => {
+    window.history.pushState({}, '', '/download');
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/version.json')) {
+        return jsonResponse({
+          appName: 'INBOXY',
+          packageName: 'app.inboxy.twa',
+          version: '2.1.0',
+          versionCode: 5,
+          releaseDate: '2026-12-14',
+          apkUrl: 'https://github.com/example/inboxy/releases/latest/download/inboxy.apk',
+          changelog: ['Faster sync engine', 'Fullscreen TWA support'],
+        });
+      }
+      if (url.endsWith('/api/auth/me')) {
+        return jsonResponse({ error: 'unauthorized' }, 401);
+      }
+      if (url.endsWith('/health')) {
+        return jsonResponse({ ok: true, aiKeySet: true });
+      }
+      return jsonResponse({});
+    }) as typeof fetch;
+
+    render(<App />);
+
+    const versionEls = await screen.findAllByText(/v2\.1\.0/i);
+    expect(versionEls.length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Released 2026-12-14/i)).toBeInTheDocument();
+
+    const apkBtn = screen.getByRole('link', { name: /Download APK \(v2\.1\.0\)/i });
+    expect(apkBtn).toHaveAttribute(
+      'href',
+      'https://github.com/example/inboxy/releases/latest/download/inboxy.apk'
+    );
+    expect(screen.getByText(/Faster sync engine/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Install unknown apps/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/aapka data aur login safe rahega/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Email address/i)).not.toBeInTheDocument();
+  });
+
+  it('shows UpdateBanner only when version.json has a newer version and validates safeApkUrl', async () => {
+    expect(isNewerVersion({ version: '1.0.0', versionCode: 1 }, '1.0.0', 1)).toBe(false);
+    expect(isNewerVersion({ version: '1.0.1', versionCode: 1 }, '1.0.0', 1)).toBe(true);
+    expect(isNewerVersion({ version: '1.0.0', versionCode: 2 }, '1.0.0', 1)).toBe(true);
+    expect(safeApkUrl('javascript:alert(1)')).toBeNull();
+    expect(safeApkUrl('http://insecure.example/app.apk')).toBeNull();
+    expect(safeApkUrl('https://github.com/org/repo/releases/latest/download/inboxy.apk')).toBe(
+      'https://github.com/org/repo/releases/latest/download/inboxy.apk'
+    );
+
+    // 1. Same version -> no banner
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/version.json')) {
+        return jsonResponse({
+          version: '1.0.0',
+          versionCode: 1,
+          releaseDate: '2026-12-13',
+          apkUrl: '/downloads/inboxy.apk',
+          changelog: [],
+        });
+      }
+      if (url.endsWith('/api/auth/me')) {
+        return jsonResponse({ error: 'unauthorized' }, 401);
+      }
+      return jsonResponse({});
+    }) as typeof fetch;
+
+    const first = render(<App />);
+    await screen.findByLabelText(/Email address/i);
+    expect(screen.queryByText(/Update available/i)).not.toBeInTheDocument();
+    first.unmount();
+
+    // 2. Newer version -> Update available banner links to /download
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/version.json')) {
+        return jsonResponse({
+          version: '1.2.0',
+          versionCode: 3,
+          releaseDate: '2026-12-14',
+          apkUrl: '/downloads/inboxy.apk',
+          changelog: ['Update test'],
+        });
+      }
+      if (url.endsWith('/api/auth/me')) {
+        return jsonResponse({ error: 'unauthorized' }, 401);
+      }
+      return jsonResponse({});
+    }) as typeof fetch;
+
+    render(<App />);
+    const updateLink = await screen.findByRole('link', { name: /Update available \(v1\.2\.0\)/i });
+    expect(updateLink).toHaveAttribute('href', '/download');
   });
 });

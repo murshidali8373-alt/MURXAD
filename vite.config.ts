@@ -52,9 +52,16 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
         manifest: pwaManifest,
         workbox: {
-          // Cache ONLY the app shell & fonts; never intercept or cache /api/* or /webhooks/*
+          // Cache ONLY the app shell & fonts; never intercept or cache /api/*, /webhooks/*, .well-known, version.json, or .apk
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/webhooks\//, /^\/health$/],
+          navigateFallbackDenylist: [
+            /^\/api\//,
+            /^\/webhooks\//,
+            /^\/health$/,
+            /^\/\.well-known\//,
+            /^\/version\.json$/,
+            /\.apk$/i,
+          ],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
