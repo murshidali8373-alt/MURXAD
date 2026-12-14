@@ -17,6 +17,7 @@ import {
   useInboxy,
 } from '../context/InboxyContext.tsx';
 import { PLATFORM_BY_ID, safeExternalUrl } from '../lib/api.ts';
+import { PWAInstallHeaderButton } from '../lib/pwa.tsx';
 import { FeedItem, PlatformId } from '../types/inboxy.ts';
 import { MediaAttachments } from './MediaAttachments.tsx';
 import { AvatarWithPlatformBadge, PlatformBadge } from './PlatformLogo.tsx';
@@ -58,7 +59,7 @@ export function HomeFeedScreen() {
   // Infinite scroll observer using "next" cursor
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || !postsNext || postsLoadingMore) return;
+    if (!el || !postsNext || postsLoadingMore || typeof IntersectionObserver === 'undefined') return;
     const obs = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
@@ -99,6 +100,7 @@ export function HomeFeedScreen() {
         </div>
 
         <div className="flex items-center gap-1">
+          <PWAInstallHeaderButton />
           <button
             type="button"
             onClick={handleSync}

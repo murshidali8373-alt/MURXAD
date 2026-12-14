@@ -44,6 +44,7 @@ interface ToastData {
 interface InboxyContextValue {
   theme: 'dark' | 'light';
   toggleTheme: () => void;
+  authChecking: boolean;
   authenticated: boolean;
   userEmail: string | null;
   screenMode: ScreenMode;
@@ -162,7 +163,15 @@ export function formatMsToLocalExact(ts: number): string {
 }
 
 export function InboxyProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
+  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
+    try {
+      const saved = typeof window !== 'undefined' ? window.localStorage.getItem('inboxy_theme') : null;
+      return saved === 'light' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
+  });
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
   const [authenticated, setAuthenticated] = useState<boolean>(false);
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [screenMode, setScreenMode] = useState<ScreenMode>('login');
@@ -210,6 +219,15 @@ export function InboxyProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
+    try {
+      window.localStorage.setItem('inboxy_theme', theme);
+    } catch {
+      // ignore storage errors
+    }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#0b0c14' : '#f4f5fb');
+    }
   }, [theme]);
 
   const showToast = useCallback((message: string, tone: ToastData['tone'] = 'info') => {
@@ -226,14 +244,19 @@ export function InboxyProvider({ children }: { children: React.ReactNode }) {
     setAuthenticated(false);
     setUserEmail(null);
     setAccounts([]);
+    setAccountsError(null);
     setSummary(null);
     setSummaryError(null);
     setPosts([]);
     setPostsNext(null);
+    setPostsError(null);
     setNotifications([]);
+    setNotifsError(null);
     setConversations([]);
+    setConvosError(null);
     setActiveThread(null);
     setThreadMessages([]);
+    setThreadError(null);
     setSubView('none');
     setActiveTab('home');
     setScreenMode('login');
@@ -388,12 +411,22 @@ export function InboxyProvider({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     (async () => {
       try {
-        const me = await api.authMe();
+        const [me, health] = await Promise.all([
+          api.authMe(),
+          api.health().catch(() => ({ ok: true, aiKeySet: true })),
+        ]);
+        if (!cancelled && typeof health.aiKeySet === 'boolean') {
+          setAiConfigured(health.aiKeySet);
+        }
         if (!cancelled && me?.email) {
           await hydrateAfterAuth(me.email);
         }
       } catch {
         // Not signed in yet; remain on login screen
+      } finally {
+        if (!cancelled) {
+          setAuthChecking(false);
+        }
       }
     })();
     return () => {
@@ -483,11 +516,18 @@ export function InboxyProvider({ children }: { children: React.ReactNode }) {
     try {
       const res = await api.syncAll();
       setAccounts(res.accounts);
+      const currentThread = activeThreadRef.current;
       await Promise.all([
         refreshPosts(postFilterRef.current),
         refreshNotifications(),
         refreshConversations(),
         refreshSummary(),
+        currentThread
+          ? api
+              .getThread(currentThread.accountId, currentThread.convId)
+              .then((msgs) => setThreadMessages(msgs))
+              .catch(() => {})
+          : Promise.resolve(),
       ]);
       showToast('Synced connected accounts', 'success');
     } catch (err) {
@@ -625,7 +665,7 @@ export function InboxyProvider({ children }: { children: React.ReactNode }) {
 
   // Realtime SSE connection using same-origin HttpOnly cookie with exponential backoff reconnect
   useEffect(() => {
-    if (!authenticated) return;
+    if (!authenticated || typeof EventSource === 'undefined') return;
     let cancelled = false;
     let es: EventSource | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -689,6 +729,7 @@ export function InboxyProvider({ children }: { children: React.ReactNode }) {
       value={{
         theme,
         toggleTheme,
+        authChecking,
         authenticated,
         userEmail,
         screenMode,

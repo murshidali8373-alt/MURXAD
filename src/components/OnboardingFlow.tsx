@@ -3,6 +3,8 @@ import {
   AlertCircle,
   ArrowLeft,
   ExternalLink,
+  Eye,
+  EyeOff,
   KeyRound,
   Loader2,
   Lock,
@@ -29,6 +31,7 @@ export function OnboardingFlow() {
   const [isRegister, setIsRegister] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -155,7 +158,7 @@ export function OnboardingFlow() {
             <div className="flex items-center gap-2.5 bg-[var(--inb-surface)] border border-[var(--inb-line)] rounded-[16px] px-3.5 min-h-12">
               <Lock className="w-4 h-4 text-[var(--inb-muted)] shrink-0" />
               <input
-                type="password"
+                type={showPassword ? 'text' : 'password'}
                 required
                 minLength={8}
                 autoComplete={isRegister ? 'new-password' : 'current-password'}
@@ -163,8 +166,16 @@ export function OnboardingFlow() {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Password (min 8 chars)"
                 aria-label="Password"
-                className="w-full bg-transparent text-sm text-[var(--inb-text)] focus:outline-none"
+                className="w-full min-w-0 bg-transparent text-sm text-[var(--inb-text)] focus:outline-none"
               />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                className="min-w-9 min-h-9 -mr-1 flex items-center justify-center rounded-full text-[var(--inb-muted)] hover:text-[var(--inb-text)]"
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
             </div>
 
             <button

@@ -1414,7 +1414,7 @@ export function createApp(options: CreateAppOptions = {}) {
           'font-src': ["'self'", 'https://fonts.gstatic.com', 'data:'],
           'img-src': ["'self'", 'data:', 'https:'],
           'media-src': ["'self'", 'https:'],
-          'connect-src': ["'self'"],
+          'connect-src': ["'self'", 'https://fonts.googleapis.com', 'https://fonts.gstatic.com'],
         },
       },
       xFrameOptions: false,
@@ -1526,7 +1526,10 @@ export function createApp(options: CreateAppOptions = {}) {
         return false;
       }
     }
-    if (!req.is('application/json')) {
+    const rawContentType = (req.get('content-type') || '').toLowerCase().split(';')[0].trim();
+    const hasJsonContentType =
+      rawContentType === 'application/json' || rawContentType.endsWith('+json');
+    if (!req.is('application/json') && !hasJsonContentType) {
       res.status(415).json({ error: 'Content-Type application/json required' });
       return false;
     }
@@ -2147,18 +2150,37 @@ export function createApp(options: CreateAppOptions = {}) {
           .all(a.id, convId) as Array<{ outgoing: number; text: string }>
       ).reverse();
       const convo = msgs.map((m) => `${m.outgoing ? 'Me' : 'Them'}: ${m.text}`).join('\n');
-      const ai = new GoogleGenAI({
-        apiKey: geminiApiKey,
-        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-      });
-      const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
-        contents: `Write a short, polite reply to the last message. Same language as the customer. Reply text only.\n\n${convo}`,
-      });
-      return res.json({
-        draft: (response.text || '').trim(),
-        sent: false,
-      });
+      const prompt = convo
+        ? `Write a short, polite reply to the last message. Same language as the customer. Reply text only.\n\n${convo}`
+        : `Write a short, polite opening message to start a conversation on ${a.platform}. Reply text only.`;
+      try {
+        const ai = new GoogleGenAI({
+          apiKey: geminiApiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        });
+        const response = await ai.models.generateContent({
+          model: GEMINI_MODEL,
+          contents: prompt,
+        });
+        return res.json({
+          draft: (response.text || '').trim(),
+          sent: false,
+        });
+      } catch (err) {
+        const msg = sanitizeErrorMessage(err instanceof Error ? err.message : 'AI draft failed');
+        const status =
+          /429|RESOURCE_EXHAUSTED|quota/i.test(msg)
+            ? 429
+            : /401|403|API_KEY|PERMISSION_DENIED/i.test(msg)
+              ? 502
+              : 502;
+        return res.status(status).json({
+          error:
+            status === 429
+              ? 'AI quota reached — please try again shortly'
+              : 'AI draft unavailable right now',
+        });
+      }
     })
   );
 
@@ -2408,8 +2430,11 @@ async function startServer() {
   } else {
     const distDir = path.resolve(process.cwd(), 'dist');
     app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    app.get('*', (req, res) => {
+      if (req.path.startsWith('/api/') || req.path.startsWith('/webhooks/')) {
+        return res.status(404).json({ error: 'not found' });
+      }
+      return res.sendFile(path.join(distDir, 'index.html'));
     });
   }
 

@@ -5,6 +5,39 @@ import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
+const pwaManifest = {
+  id: '/',
+  name: 'INBOXY — All Your Socials. One Inbox.',
+  short_name: 'INBOXY',
+  description: 'Everything connected. Nothing missed. Mobile-first unified social inbox.',
+  start_url: '/',
+  scope: '/',
+  display: 'standalone' as const,
+  orientation: 'portrait' as const,
+  theme_color: '#8b7bff',
+  background_color: '#0b0c14',
+  icons: [
+    {
+      src: '/pwa-192x192.png',
+      sizes: '192x192',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    {
+      src: '/pwa-512x512.png',
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    {
+      src: '/pwa-maskable-512x512.png',
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'maskable',
+    },
+  ],
+};
+
 export default defineConfig(() => {
   return {
     plugins: [
@@ -12,50 +45,66 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        injectRegister: false,
         devOptions: {
-          enabled: true,
-          type: 'module',
+          enabled: false,
         },
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
-        manifest: {
-          id: '/',
-          name: 'INBOXY — All Your Socials. One Inbox.',
-          short_name: 'INBOXY',
-          description: 'Everything connected. Nothing missed. Mobile-first unified social inbox.',
-          start_url: '/',
-          scope: '/',
-          display: 'standalone',
-          orientation: 'portrait',
-          theme_color: '#8b7bff',
-          background_color: '#0b0c14',
-          icons: [
+        manifest: pwaManifest,
+        workbox: {
+          // Cache ONLY the app shell & fonts; never intercept or cache /api/* or /webhooks/*
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff2}'],
+          navigateFallbackDenylist: [/^\/api\//, /^\/webhooks\//, /^\/health$/],
+          runtimeCaching: [
             {
-              src: 'pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
+              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'google-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
             },
             {
-              src: 'pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: 'pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
+              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'gstatic-fonts-cache',
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
             },
           ],
         },
-        workbox: {
-          // Cache ONLY the app shell; never intercept or cache /api/* or /webhooks/*
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff2}'],
-          navigateFallbackDenylist: [/^\/api\//, /^\/webhooks\//, /^\/health$/],
-          runtimeCaching: [],
-        },
       }),
+      {
+        name: 'serve-dev-manifest',
+        apply: 'serve',
+        transformIndexHtml(html: string) {
+          if (html.includes('rel="manifest"')) return html;
+          return html.replace('</head>', '  <link rel="manifest" href="/manifest.webmanifest" />\n  </head>');
+        },
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            if (req.url === '/manifest.webmanifest') {
+              res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+              res.end(JSON.stringify(pwaManifest));
+              return;
+            }
+            next();
+          });
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." still resolve in production builds.
       {
@@ -65,8 +114,8 @@ export default defineConfig(() => {
           if (error) {
             return;
           }
-          const distDir = path.resolve(__dirname, 'dist');
-          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distDir = path.resolve(import.meta.dirname, 'dist');
+          const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
@@ -76,7 +125,7 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     server: {

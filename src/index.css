@@ -26,10 +26,11 @@
     --inb-success: #3ddc97;
   }
 
-  html {
+  html, body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     background-color: var(--inb-bg);
     color: var(--inb-text);
+    overscroll-behavior-y: contain;
   }
 
   h1, h2, h3, h4 {

@@ -221,6 +221,26 @@ test('CSRF protection rejects cross-origin POST and non-JSON cookie mutations', 
       body: '{}',
     });
     assert.equal(sameOrigin.status, 200);
+
+    // Bodyless DELETE without JSON content-type -> 415; with application/json -> passes CSRF (404 missing id)
+    const badDelete = await fetch(`${srv.baseUrl}/api/accounts/999999`, {
+      method: 'DELETE',
+      headers: {
+        cookie,
+        origin: srv.baseUrl,
+      },
+    });
+    assert.equal(badDelete.status, 415);
+
+    const okDelete = await fetch(`${srv.baseUrl}/api/accounts/999999`, {
+      method: 'DELETE',
+      headers: {
+        cookie,
+        origin: srv.baseUrl,
+        'content-type': 'application/json',
+      },
+    });
+    assert.equal(okDelete.status, 404);
   } finally {
     await srv.close();
   }

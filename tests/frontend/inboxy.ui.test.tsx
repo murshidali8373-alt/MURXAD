@@ -1,6 +1,7 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import App from '../../src/App.tsx';
 import { PlansScreen } from '../../src/components/MeAndBusinessScreens.tsx';
 import { MessagesScreen } from '../../src/components/MessagesScreen.tsx';
 import { AvatarWithPlatformBadge } from '../../src/components/PlatformLogo.tsx';
@@ -244,5 +245,184 @@ describe('INBOXY Frontend Checks', () => {
       expect(input.value).not.toMatch(/[₹$€£]/);
     }
     expect(container.textContent || '').not.toMatch(/[₹$€£]\s*\d+/);
+  });
+
+  it('transitions from boot splash to login screen and supports password visibility toggle', async () => {
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith('/api/auth/me')) {
+        return jsonResponse({ error: 'unauthorized' }, 401);
+      }
+      if (url.endsWith('/health')) {
+        return jsonResponse({ ok: true, aiKeySet: true });
+      }
+      return jsonResponse({});
+    }) as typeof fetch;
+
+    render(<App />);
+
+    const emailInput = await screen.findByLabelText(/Email address/i);
+    expect(emailInput).toBeInTheDocument();
+
+    const passwordInput = screen.getByLabelText('Password') as HTMLInputElement;
+    expect(passwordInput.type).toBe('password');
+
+    fireEvent.click(screen.getByRole('button', { name: /Show password/i }));
+    expect(passwordInput.type).toBe('text');
+  });
+
+  it('validates real register, session restore, logout, login, and all bottom-nav screens with zero console errors', async () => {
+    const users = new Map<string, string>();
+    let currentUser: string | null = null;
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const pageErrors: unknown[] = [];
+    const onWindowError = (ev: ErrorEvent) => pageErrors.push(ev.error || ev.message);
+    window.addEventListener('error', onWindowError);
+
+    globalThis.fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const body = init?.body ? (JSON.parse(String(init.body)) as { email?: string; password?: string }) : {};
+
+      if (url.endsWith('/health')) {
+        return jsonResponse({ ok: true, aiKeySet: true });
+      }
+      if (url.endsWith('/api/auth/register')) {
+        const email = String(body.email || '').trim().toLowerCase();
+        const password = String(body.password || '');
+        if (!email || password.length < 8) {
+          return jsonResponse({ error: 'valid email and 8+ char password required' }, 400);
+        }
+        if (users.has(email)) {
+          return jsonResponse({ error: 'email already registered' }, 409);
+        }
+        users.set(email, password);
+        currentUser = email;
+        return jsonResponse({ token: 'tok', email });
+      }
+      if (url.endsWith('/api/auth/login')) {
+        const email = String(body.email || '').trim().toLowerCase();
+        const password = String(body.password || '');
+        if (users.get(email) !== password) {
+          return jsonResponse({ error: 'wrong email or password' }, 401);
+        }
+        currentUser = email;
+        return jsonResponse({ token: 'tok', email });
+      }
+      if (url.endsWith('/api/auth/logout')) {
+        currentUser = null;
+        return jsonResponse({ ok: true });
+      }
+      if (url.endsWith('/api/auth/me')) {
+        if (!currentUser) return jsonResponse({ error: 'unauthorized' }, 401);
+        return jsonResponse({ id: 1, email: currentUser, created_at: Date.now() });
+      }
+      if (!currentUser) {
+        return jsonResponse({ error: 'unauthorized' }, 401);
+      }
+      if (url.endsWith('/api/accounts')) {
+        return jsonResponse([]);
+      }
+      if (url.startsWith('/api/summary')) {
+        return jsonResponse({
+          totalAccounts: 0,
+          totalPosts: 0,
+          totalMessages: 0,
+          totalNotifications: 0,
+          unreadMessages: 0,
+          unreadNotifications: 0,
+          pendingReplies: 0,
+          itemsSyncedToday: 0,
+          accounts: [],
+        });
+      }
+      if (url.startsWith('/api/feed')) {
+        return jsonResponse({ items: [], next: null });
+      }
+      if (url.endsWith('/api/conversations')) {
+        return jsonResponse([]);
+      }
+      return jsonResponse({});
+    }) as typeof fetch;
+
+    try {
+      // 1. Initial boot unauthenticated -> Login screen
+      const view1 = render(<App />);
+      expect(await screen.findByLabelText(/Email address/i)).toBeInTheDocument();
+
+      // 2. Register new account -> Connect screen -> Skip for now -> Home screen
+      fireEvent.click(screen.getByRole('button', { name: /New to INBOXY\? Create account/i }));
+      fireEvent.change(screen.getByLabelText(/Email address/i), {
+        target: { value: 'mvp@example.com' },
+      });
+      fireEvent.change(screen.getByLabelText('Password'), {
+        target: { value: 'StrongPass123!' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /Create account/i }));
+
+      expect(await screen.findByText(/Connect your accounts/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Skip for now/i }));
+      expect(await screen.findByText(/No accounts connected yet/i)).toBeInTheDocument();
+
+      // 3. Navigate all bottom-nav screens & sub-views without blank screens
+      fireEvent.click(screen.getByRole('button', { name: /^Messages$/i }));
+      expect(await screen.findByText(/No conversations yet/i)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Reels$/i }));
+      expect(await screen.findByText(/Reels & Shorts require platform approval/i)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Activity$/i }));
+      expect(await screen.findByText(/No notifications yet/i)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /^Me$/i }));
+      expect(await screen.findByText(/Me & Settings/i)).toBeInTheDocument();
+
+      // Open Summary sub-view and return
+      fireEvent.click(screen.getByRole('button', { name: /Summary/i }));
+      expect(await screen.findByText(/Account Summary/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Back to Me/i }));
+      expect(await screen.findByText(/Me & Settings/i)).toBeInTheDocument();
+
+      // Open Plans sub-view and return
+      fireEvent.click(screen.getByRole('button', { name: /Plans/i }));
+      expect(await screen.findByText(/Plans \(Draft Pricing\)/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Back to Me/i }));
+      expect(await screen.findByText(/Me & Settings/i)).toBeInTheDocument();
+
+      // Return to Home and open Search sub-view
+      fireEvent.click(screen.getByRole('button', { name: /^Home$/i }));
+      fireEvent.click(screen.getByRole('button', { name: /Global search/i }));
+      expect(await screen.findByText(/Search across your inbox/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: /Close search/i }));
+      expect(await screen.findByText(/No accounts connected yet/i)).toBeInTheDocument();
+
+      // 4. Simulate page reload -> session restore via /api/auth/me
+      view1.unmount();
+      cleanup();
+      render(<App />);
+      expect(await screen.findByText(/Connect your accounts/i)).toBeInTheDocument();
+      expect(screen.queryByLabelText(/Email address/i)).not.toBeInTheDocument();
+
+      // 5. Sign out -> returns to Login and clears session
+      fireEvent.click(screen.getByRole('button', { name: /Skip for now/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /^Me$/i }));
+      fireEvent.click(await screen.findByRole('button', { name: /Sign out/i }));
+      expect(await screen.findByLabelText(/Email address/i)).toBeInTheDocument();
+      expect(currentUser).toBeNull();
+
+      // 6. Log back in with same credentials
+      fireEvent.change(screen.getByLabelText(/Email address/i), {
+        target: { value: 'mvp@example.com' },
+      });
+      fireEvent.change(screen.getByLabelText('Password'), {
+        target: { value: 'StrongPass123!' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: /^Sign in$/i }));
+      expect(await screen.findByText(/Connect your accounts/i)).toBeInTheDocument();
+
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(pageErrors).toEqual([]);
+    } finally {
+      window.removeEventListener('error', onWindowError);
+    }
   });
 });

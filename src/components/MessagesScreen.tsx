@@ -108,9 +108,16 @@ export function MessagesScreen() {
   };
 
   // Thread Screen View
-  if (activeThread && activeConvo) {
-    const platformMeta = PLATFORM_BY_ID[activeConvo.platform];
-    const contactName = activeConvo.author || 'Unknown contact';
+  if (activeThread) {
+    const fallbackAcct = accounts.find((a) => a.id === activeThread.accountId) || null;
+    const platformId = activeConvo?.platform || fallbackAcct?.platform || 'bluesky';
+    const platformMeta = PLATFORM_BY_ID[platformId];
+    const contactName = activeConvo?.author || activeThread.convId || 'Conversation';
+    const accountHandle =
+      activeConvo?.account_handle || fallbackAcct?.handle || `Account #${activeThread.accountId}`;
+    const canReply = activeConvo
+      ? Boolean(activeConvo.can_reply)
+      : Boolean(fallbackAcct?.capabilities.includes('messages.send'));
     const openPlatformUrl = safeExternalUrl(platformMeta?.deepLinkUrl);
 
     return (
@@ -131,9 +138,9 @@ export function MessagesScreen() {
               <ArrowLeft className="w-5 h-5" />
             </button>
             <AvatarWithPlatformBadge
-              src={activeConvo.author_avatar}
+              src={activeConvo?.author_avatar}
               name={contactName}
-              platformId={activeConvo.platform}
+              platformId={platformId}
               size="sm"
             />
             <div className="min-w-0">
@@ -141,8 +148,7 @@ export function MessagesScreen() {
                 {contactName}
               </div>
               <div className="text-[11px] text-[var(--inb-muted)] truncate">
-                {platformMeta?.name || activeConvo.platform} ·{' '}
-                {activeConvo.account_handle || `Account #${activeConvo.account_id}`}
+                {platformMeta?.name || platformId} · {accountHandle}
               </div>
             </div>
           </div>
@@ -255,12 +261,12 @@ export function MessagesScreen() {
         )}
 
         {/* Reply Composer OR Open in <platform> */}
-        <div className="p-3 pb-24 bg-[var(--inb-surface)] border-t border-[var(--inb-line)] shrink-0">
-          {!activeConvo.can_reply ? (
+        <div className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[var(--inb-surface)] border-t border-[var(--inb-line)] shrink-0">
+          {!canReply ? (
             <div className="space-y-2">
               <p className="text-[11px] text-[var(--inb-muted)] text-center">
                 {platformMeta?.honestLimitNotice ||
-                  `${platformMeta?.name || activeConvo.platform} does not support replying from INBOXY.`}
+                  `${platformMeta?.name || platformId} does not support replying from INBOXY.`}
               </p>
               {openPlatformUrl && (
                 <a
@@ -269,7 +275,7 @@ export function MessagesScreen() {
                   rel="noreferrer"
                   className="w-full min-h-11 rounded-[16px] bg-[#8b7bff] text-white text-xs font-bold flex items-center justify-center gap-2 inb-primary-glow"
                 >
-                  <span>Open in {platformMeta?.name || activeConvo.platform}</span>
+                  <span>Open in {platformMeta?.name || platformId}</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               )}
@@ -290,9 +296,10 @@ export function MessagesScreen() {
               )}
               <input
                 value={replyText}
+                maxLength={4000}
                 onChange={(e) => setReplyText(e.target.value)}
-                placeholder={`Reply on ${platformMeta?.name || activeConvo.platform}`}
-                className="flex-1 min-h-11 px-3.5 rounded-[16px] bg-[var(--inb-surface2)] border border-[var(--inb-line)] text-sm text-[var(--inb-text)] focus:outline-none focus:ring-2 focus:ring-[#8b7bff]"
+                placeholder={`Reply on ${platformMeta?.name || platformId}`}
+                className="flex-1 min-w-0 min-h-11 px-3.5 rounded-[16px] bg-[var(--inb-surface2)] border border-[var(--inb-line)] text-sm text-[var(--inb-text)] focus:outline-none focus:ring-2 focus:ring-[#8b7bff]"
               />
               <button
                 type="submit"

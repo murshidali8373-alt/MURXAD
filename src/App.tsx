@@ -15,6 +15,7 @@ import { OfflineBanner } from './lib/pwa.tsx';
 
 function MobileShell() {
   const {
+    authChecking,
     screenMode,
     activeTab,
     setActiveTab,
@@ -22,6 +23,7 @@ function MobileShell() {
     setSubView,
     conversations,
     notifications,
+    activeThread,
     closeThread,
     toast,
   } = useInboxy();
@@ -43,6 +45,7 @@ function MobileShell() {
   ];
 
   const isApp = screenMode === 'app';
+  const showBottomNav = isApp && subView === 'none' && !(activeTab === 'messages' && activeThread !== null);
 
   return (
     <div className="min-h-screen w-full bg-[#e6e8f2] dark:bg-[#05060b] flex items-center justify-center sm:p-5">
@@ -51,8 +54,20 @@ function MobileShell() {
         <OfflineBanner />
 
         {/* Main Scrollable Viewport */}
-        <main className="flex-1 overflow-y-auto inb-scroll relative">
-          {!isApp ? (
+        <main className="flex-1 overflow-y-auto overflow-x-hidden inb-scroll relative">
+          {authChecking ? (
+            <div className="min-h-full flex flex-col items-center justify-center p-6 inb-top-gradient gap-4">
+              <div className="w-14 h-14 rounded-[20px] bg-[#8b7bff] flex items-center justify-center text-white font-extrabold text-2xl inb-primary-glow animate-pulse">
+                I
+              </div>
+              <div className="text-center space-y-1">
+                <div className="text-base font-extrabold text-[var(--inb-text)] tracking-tight">
+                  INBOXY
+                </div>
+                <div className="text-xs text-[var(--inb-muted)]">Restoring session...</div>
+              </div>
+            </div>
+          ) : !isApp ? (
             <OnboardingFlow />
           ) : subView === 'search' ? (
             <SearchScreen />
@@ -74,7 +89,7 @@ function MobileShell() {
         </main>
 
         {/* Floating Bottom Navigation Bar with Blur (rounded 26px) */}
-        {isApp && subView === 'none' && (
+        {showBottomNav && (
           <nav
             aria-label="Primary navigation"
             className="absolute bottom-3 inset-x-3 z-30 h-16 rounded-[26px] bg-[var(--inb-surface)]/85 backdrop-blur-xl border border-[var(--inb-line)] shadow-lg grid grid-cols-5 items-center px-1"
@@ -113,7 +128,7 @@ function MobileShell() {
         {toast && (
           <div
             role="status"
-            className={`absolute bottom-22 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-xs font-semibold shadow-lg whitespace-nowrap max-w-[90%] truncate border ${
+            className={`absolute ${showBottomNav ? 'bottom-22' : 'bottom-6'} left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full text-xs font-semibold shadow-lg whitespace-nowrap max-w-[90%] truncate border ${
               toast.tone === 'error'
                 ? 'bg-[#ff7ab6] text-[#0b0c14] border-transparent'
                 : toast.tone === 'success'

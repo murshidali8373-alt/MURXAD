@@ -8,6 +8,7 @@ import {
   Loader2,
   Plus,
   Search,
+  X,
 } from 'lucide-react';
 import { formatMsToLocalRelative, useInboxy } from '../context/InboxyContext.tsx';
 import { api, PLATFORM_BY_ID, safeExternalUrl } from '../lib/api.ts';
@@ -203,7 +204,7 @@ export function SearchScreen() {
 
   useEffect(() => {
     const el = sentinelRef.current;
-    if (!el || !nextCursor || loadingMore) return;
+    if (!el || !nextCursor || loadingMore || typeof IntersectionObserver === 'undefined') return;
     const obs = new IntersectionObserver(
       (entries) => {
         if (entries[0]?.isIntersecting) {
@@ -250,9 +251,22 @@ export function SearchScreen() {
               maxLength={100}
               placeholder="Search messages, posts, activity..."
               aria-label="Search query"
-              className="w-full bg-transparent text-sm text-[var(--inb-text)] focus:outline-none"
+              className="w-full min-w-0 bg-transparent text-sm text-[var(--inb-text)] focus:outline-none"
             />
-            {loading && <Loader2 className="w-4 h-4 text-[#8b7bff] animate-spin shrink-0" />}
+            {loading ? (
+              <Loader2 className="w-4 h-4 text-[#8b7bff] animate-spin shrink-0" />
+            ) : (
+              query.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  aria-label="Clear search"
+                  className="min-w-8 min-h-8 -mr-1.5 flex items-center justify-center rounded-full text-[var(--inb-muted)] hover:text-[var(--inb-text)]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )
+            )}
           </div>
         </div>
 
@@ -342,21 +356,8 @@ export function SearchScreen() {
               ) : (
                 matchedMessages.map((m) => {
                   const safeUrl = safeExternalUrl(m.url);
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => {
-                        if (m.conv_id) {
-                          setSubView('none');
-                          setActiveTab('messages');
-                          void openThread(m.account_id, m.conv_id);
-                        } else if (safeUrl) {
-                          window.open(safeUrl, '_blank', 'noopener,noreferrer');
-                        }
-                      }}
-                      className="w-full p-3 rounded-[20px] bg-[var(--inb-surface)] border border-[var(--inb-line)] flex items-center gap-3 text-left"
-                    >
+                  const rowInner = (
+                    <>
                       <AvatarWithPlatformBadge
                         src={m.author_avatar}
                         name={m.author || 'Contact'}
@@ -378,6 +379,40 @@ export function SearchScreen() {
                       <span className="text-[11px] text-[var(--inb-muted)] tabular-nums shrink-0">
                         {formatMsToLocalRelative(m.ts)}
                       </span>
+                    </>
+                  );
+
+                  if (!m.conv_id && safeUrl) {
+                    return (
+                      <a
+                        key={m.id}
+                        href={safeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full p-3 rounded-[20px] bg-[var(--inb-surface)] border border-[var(--inb-line)] flex items-center gap-3 text-left"
+                      >
+                        {rowInner}
+                      </a>
+                    );
+                  }
+
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        if (m.conv_id) {
+                          setSubView('none');
+                          setActiveTab('messages');
+                          void openThread(m.account_id, m.conv_id);
+                        } else {
+                          setSubView('none');
+                          setActiveTab('messages');
+                        }
+                      }}
+                      className="w-full p-3 rounded-[20px] bg-[var(--inb-surface)] border border-[var(--inb-line)] flex items-center gap-3 text-left"
+                    >
+                      {rowInner}
                     </button>
                   );
                 })
